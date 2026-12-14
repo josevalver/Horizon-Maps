@@ -6,6 +6,7 @@ import com.headunit.launcher.PreferenceKeys
 import com.headunit.launcher.carSpeedSpot
 import com.headunit.launcher.mapWeather
 import com.headunit.launcher.setCarSpeedSpot
+import com.headunit.launcher.CarArea
 import com.headunit.launcher.L
 import com.headunit.launcher.Logos
 import com.headunit.launcher.Geo
@@ -481,8 +482,10 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
     private val owner = CarComposeOwner()
     /** The part of the car screen Android Auto leaves free (for the cards), and whether the car wants night colours. */
     val area = androidx.compose.runtime.mutableStateOf<Rect?>(null)
-    /** The visible area exactly as Android Auto last reported it (for the feedback report). */
+    /** The last visible area that passed the plausibility check (for the feedback report and resize re-application). */
     @Volatile var lastVisible: Rect? = null
+    /** The stable area last reported by Android Auto (used when the visible area report is stale or garbled). */
+    private var lastStable: Rect? = null
     /** Asks Android Auto to lay its screen out again, which makes it report the visible area afresh (set by the session). */
     var onAreaDoubt: () -> Unit = {}
     /** A tap on the map: the session sends Android Auto its screen again, which brings its own buttons back in full-screen (#455). */
@@ -603,7 +606,6 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
-        lastVisible = Rect(visibleArea)
         // (in the log, for working out layouts on a head unit or the Desktop Head Unit)
         android.util.Log.i("CarNav", "visible area ${visibleArea.toShortString()} of ${width}x$height at $currentDpi dpi")
         applyArea(visibleArea)
@@ -612,25 +614,27 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
     /** Lays the cards and the map out for the part of the screen Android Auto leaves free. */
     private fun applyArea(visibleArea: Rect) {
         CarLayout.short = visibleArea.height() in 1..519 || visibleArea.width() in 1..699
-        try { com.headunit.launcher.CarDiag.screen = "${width}x$height, visible ${visibleArea.left},${visibleArea.top},${visibleArea.right},${visibleArea.bottom}" } catch (e: Exception) { }
-        // some head units report a visible area that can't be right (a sliver of the screen, or one off the edge): going by it put
-        // the arrow under the cards on the left. Then the whole screen is used, as when nothing is reported
-        // (a narrow part is real, though: Android Auto's split screen gives the app a narrow strip of a wide screen. Turning that
-        // down kept the map centred on the whole screen, with only its right-hand part showing, and the route and cards out of view)
-        val plausible = width <= 1 || height <= 1 || (visibleArea.width() >= minOf(width * 0.2, 240.0) && visibleArea.height() >= height * 0.3 &&
-            visibleArea.left >= 0 && visibleArea.top >= 0 && visibleArea.right <= width + 2 && visibleArea.bottom <= height + 2)
-        if (!plausible) {
+        val reported = CarArea.Rect(visibleArea.left, visibleArea.top, visibleArea.right, visibleArea.bottom)
+        val previous = lastVisible?.let { CarArea.Rect(it.left, it.top, it.right, it.bottom) }
+        val stable = lastStable?.let { CarArea.Rect(it.left, it.top, it.right, it.bottom) }
+        val accepted = CarArea.fit(reported, previous, stable, width, height)
+        try {
+            com.headunit.launcher.CarDiag.screen = "${width}x$height, visible ${visibleArea.left},${visibleArea.top},${visibleArea.right},${visibleArea.bottom}, accepted ${accepted?.let { "${it.left},${it.top},${it.right},${it.bottom}" } ?: "none"}"
+        } catch (e: Exception) { }
+        if (accepted == null) {
             area.value = null
             map?.let { it.viewInset = null; it.maxTopFrac = 1.0 }
             return
         }
-        area.value = Rect(visibleArea)
+        val acceptedRect = Rect(accepted.left, accepted.top, accepted.right, accepted.bottom)
+        area.value = acceptedRect
+        lastVisible = acceptedRect
         // the map's locator goes in the part Android Auto leaves visible (on tall screens its cards cover the bottom of the map),
         // and sits a little higher on tall screens so the speed and trip cards at the bottom don't cover it
         val m = map ?: return
-        if (visibleArea.width() > 0 && visibleArea.height() > 0) {
-            m.viewInset = Rect(visibleArea.left.coerceAtLeast(0), visibleArea.top.coerceAtLeast(0),
-                (width - visibleArea.right).coerceAtLeast(0), (height - visibleArea.bottom).coerceAtLeast(0))
+        if (acceptedRect.width() > 0 && acceptedRect.height() > 0) {
+            m.viewInset = Rect(acceptedRect.left.coerceAtLeast(0), acceptedRect.top.coerceAtLeast(0),
+                (width - acceptedRect.right).coerceAtLeast(0), (height - acceptedRect.bottom).coerceAtLeast(0))
             // Mapbox's logo and credits stay inside the part of the screen you can see
             m.placeBranding(m.viewInset)
             // (the cards along the bottom of a tall screen are kept clear by the engine, which the overlay tells where they are)
@@ -647,6 +651,7 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
      */
     override fun onStableAreaChanged(stableArea: Rect) {
         android.util.Log.i("CarNav", "stable area ${stableArea.toShortString()} of ${width}x$height, visible ${lastVisible?.toShortString()}")
+        lastStable = Rect(stableArea)
         if (stableArea.isEmpty) return
         val v = lastVisible
         val inside = v != null && Rect(v).apply { inset(-8, -8) }.contains(stableArea)
