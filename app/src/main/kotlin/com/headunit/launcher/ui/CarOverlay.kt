@@ -386,11 +386,11 @@ private fun CarScreenBody(engine: NavEngine, a: android.graphics.Rect?, actions:
         val edge = if (portrait && layoutW >= 600.dp) 10.dp else (8f + 16f * ((layoutW.value - 600f) / 450f).coerceIn(0f, 1f)).dp
         val left = insL + edge
         // Wide screens: level with Android Auto's buttons (top right); narrow/tall screens: below them.
-        val topTarget = if (portrait) insT + edge else insT.coerceAtMost(12.dp) + edge
+        val topTarget = if (portrait) insT + edge else insT.coerceAtLeast(12.dp) + edge
         // On tall screens Android Auto's buttons hide after a few seconds and the cards move up smoothly.
         val top by androidx.compose.animation.core.animateDpAsState(topTarget, tween(300), label = "carTop")
         // (Android Auto's own buttons don't grow with Overall size, so the room kept for them is taken back out of it)
-        val aaUnit = 1f / sizeScale.coerceAtLeast(1f)
+        val aaUnit = CarScalePolicy.aaUnit(sizeScale)
         val controlsGap = when {
             portrait -> 64.dp
             maxWidth * sizeScale < 900.dp -> 68.dp

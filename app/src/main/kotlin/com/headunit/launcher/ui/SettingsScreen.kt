@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.headunit.launcher.BuildConfig
+import com.headunit.launcher.CustomLook
 import com.headunit.launcher.FuelFinder
 import com.headunit.launcher.Geo
 import com.headunit.launcher.L
@@ -400,16 +401,26 @@ private fun MapStyleSection(prefs: Prefs, engine: NavEngine) {
     val mapboxMap = prefs.mapSource() == "mapbox"
     SGroup(L.t("Colours and lettering")) {
         // TomTom and OpenStreetMap: every set but Mapbox's own colours (which are Mapbox's map as it comes)
-        val otherMaps = setOf("horizon", "twilight", "faded", "grey", "ember", "mono", "forest", "arctic", "contrast", "sepia", "neon", "pastel", "car", "custom")
-        val shown = prefs.s(PreferenceKeys.MAP_COLOURS, "horizon").let { if (!mapboxMap && it !in otherMaps) "horizon" else it }
+        val otherMaps = setOf("horizon", "twilight", "faded", "grey", "ember", "mono", "forest", "arctic", "contrast", "sepia", "neon", "pastel", "car", "custom") + CustomLook.presetIds
+        val presetShown = CustomLook.presets.firstOrNull { CustomLook.matchesPreset(prefs, it) }?.id
+        val shown = prefs.s(PreferenceKeys.MAP_COLOURS, "horizon").let {
+            if (!mapboxMap && it !in otherMaps) "horizon"
+            else if (it == "custom" && presetShown != null) presetShown
+            else it
+        }
         MapColoursPicker(shown, only = if (mapboxMap) null else otherMaps) { picked ->
-            val now = shown
-            // Custom starts as exactly the theme you had (nothing changes until you change something)
-            if (picked == "custom" && now != "custom") {
-                prefs.put(PreferenceKeys.CUSTOM_BASE, now)
-                prefs.put(PreferenceKeys.CUSTOM_DAY, ""); prefs.put(PreferenceKeys.CUSTOM_NIGHT, ""); prefs.put(PreferenceKeys.CUSTOM_ROUTE_W, 100)
+            CustomLook.preset(picked)?.let { CustomLook.applyPreset(prefs, it) } ?: run {
+                val now = shown
+                // Custom starts as exactly the theme you had (nothing changes until you change something)
+                if (picked == "custom" && now != "custom") {
+                    if (now !in CustomLook.presetIds) {
+                        prefs.put(PreferenceKeys.CUSTOM_BASE, now)
+                        prefs.put(PreferenceKeys.CUSTOM_DAY, ""); prefs.put(PreferenceKeys.CUSTOM_NIGHT, ""); prefs.put(PreferenceKeys.CUSTOM_ROUTE_W, 100)
+                    }
+                    // if the previous "theme" was a preset, the Custom prefs already match it; leave them alone
+                }
+                prefs.put(PreferenceKeys.MAP_COLOURS, picked)
             }
-            prefs.put(PreferenceKeys.MAP_COLOURS, picked)
         }
         if (prefs.s(PreferenceKeys.MAP_COLOURS, "horizon") == "car") {
             SItem(L.t("Car's lighting colour"), L.t("The map, mostly at night, takes a hint of it"))
@@ -2054,26 +2065,36 @@ private fun LanguageRequestDialog(engine: NavEngine, onClose: () -> Unit) {
 @Composable
 private fun MapColoursPicker(value: String, only: Set<String>? = null, onPick: (String) -> Unit) {
     val c = LocalVw.current
-    // land, water, park, road, building
+    // land, water, park, road, building, route
+    val routeDefault = 0xFF2A7BE4
     val sets = listOf(
-        Triple("mapbox", L.t("Mapbox"), listOf(0xFFEDEFE9, 0xFF9CCBF0, 0xFFC6E4B4, 0xFFFFFFFF, 0xFFDCDCE0)),
-        Triple("horizon", L.t("Horizon"), listOf(0xFFF4F2EE, 0xFFAADAF5, 0xFFCDEBC4, 0xFFFFFFFF, 0xFFE7E5E1)),
-        Triple("twilight", L.t("Twilight"), listOf(0xFFF1F0F5, 0xFFAAD4F5, 0xFFCDEBC4, 0xFFFFFFFF, 0xFFE5E3EA)),
-        Triple("faded", L.t("Faded"), listOf(0xFFF1F1F1, 0xFFD9E2EA, 0xFFE2E8DE, 0xFFFFFFFF, 0xFFE6E6E6)),
-        Triple("grey", L.t("Grey"), listOf(0xFFE8E8E8, 0xFFCFCFCF, 0xFFDADADA, 0xFFFFFFFF, 0xFFD4D4D4)),
-        Triple("ember", L.t("Ember"), listOf(0xFFF3EEE6, 0xFFB8D0DC, 0xFFD6E4C4, 0xFFFFFFFF, 0xFFE6DDD0)),
-        Triple("mono", L.t("Mono Night"), listOf(0xFFEFEFEF, 0xFFD4D4D4, 0xFFDEDEDE, 0xFFFFFFFF, 0xFFE2E2E2)),
-        Triple("forest", L.t("Forest"), listOf(0xFFEEF0E6, 0xFFA8CFC8, 0xFFBCDCAE, 0xFFFFFFFF, 0xFFE0E2D4)),
-        Triple("arctic", L.t("Arctic"), listOf(0xFFF2F6FA, 0xFFBFE0F5, 0xFFD8ECEA, 0xFFFFFFFF, 0xFFE4ECF4)),
-        Triple("contrast", L.t("High Contrast"), listOf(0xFFFFFFFF, 0xFF7CC4F0, 0xFFB4E0A4, 0xFF222222, 0xFFD8D8D8)),
-        Triple("sepia", L.t("Sepia"), listOf(0xFFEFE4CF, 0xFFC8D2C0, 0xFFD8DCB4, 0xFFFAF4E6, 0xFFE2D4B8)),
-        Triple("neon", L.t("Neon"), listOf(0xFFECEBF4, 0xFFA8E4F4, 0xFFC8ECD4, 0xFFFFFFFF, 0xFFE2E0EE)),
-        Triple("pastel", L.t("Pastel"), listOf(0xFFF6F3F0, 0xFFCFE4F2, 0xFFDCECD6, 0xFFFFFFFF, 0xFFECE8E6)),
-        Triple("car", L.t("Match my car"), listOf(0xFF1A1424, 0xFF14182C, 0xFF232C30, 0xFF5A4A6E, 0xFF2A2240)),
-        Triple("custom", L.t("Custom"), listOf(0xFF26304C, 0xFF2F6FB0, 0xFF3F7A5A, 0xFF8A93AE, 0xFFE0A84A)),
-    )
+        Triple("mapbox", L.t("Mapbox"), listOf(0xFFEDEFE9, 0xFF9CCBF0, 0xFFC6E4B4, 0xFFFFFFFF, 0xFFDCDCE0, routeDefault)),
+        Triple("horizon", L.t("Horizon"), listOf(0xFFF4F2EE, 0xFFAADAF5, 0xFFCDEBC4, 0xFFFFFFFF, 0xFFE7E5E1, routeDefault)),
+        Triple("twilight", L.t("Twilight"), listOf(0xFFF1F0F5, 0xFFAAD4F5, 0xFFCDEBC4, 0xFFFFFFFF, 0xFFE5E3EA, routeDefault)),
+        Triple("faded", L.t("Faded"), listOf(0xFFF1F1F1, 0xFFD9E2EA, 0xFFE2E8DE, 0xFFFFFFFF, 0xFFE6E6E6, routeDefault)),
+        Triple("grey", L.t("Grey"), listOf(0xFFE8E8E8, 0xFFCFCFCF, 0xFFDADADA, 0xFFFFFFFF, 0xFFD4D4D4, routeDefault)),
+        Triple("ember", L.t("Ember"), listOf(0xFFF3EEE6, 0xFFB8D0DC, 0xFFD6E4C4, 0xFFFFFFFF, 0xFFE6DDD0, routeDefault)),
+        Triple("mono", L.t("Mono Night"), listOf(0xFFEFEFEF, 0xFFD4D4D4, 0xFFDEDEDE, 0xFFFFFFFF, 0xFFE2E2E2, routeDefault)),
+        Triple("forest", L.t("Forest"), listOf(0xFFEEF0E6, 0xFFA8CFC8, 0xFFBCDCAE, 0xFFFFFFFF, 0xFFE0E2D4, routeDefault)),
+        Triple("arctic", L.t("Arctic"), listOf(0xFFF2F6FA, 0xFFBFE0F5, 0xFFD8ECEA, 0xFFFFFFFF, 0xFFE4ECF4, routeDefault)),
+        Triple("contrast", L.t("High Contrast"), listOf(0xFFFFFFFF, 0xFF7CC4F0, 0xFFB4E0A4, 0xFF222222, 0xFFD8D8D8, routeDefault)),
+        Triple("sepia", L.t("Sepia"), listOf(0xFFEFE4CF, 0xFFC8D2C0, 0xFFD8DCB4, 0xFFFAF4E6, 0xFFE2D4B8, routeDefault)),
+        Triple("neon", L.t("Neon"), listOf(0xFFECEBF4, 0xFFA8E4F4, 0xFFC8ECD4, 0xFFFFFFFF, 0xFFE2E0EE, routeDefault)),
+        Triple("pastel", L.t("Pastel"), listOf(0xFFF6F3F0, 0xFFCFE4F2, 0xFFDCECD6, 0xFFFFFFFF, 0xFFECE8E6, routeDefault)),
+        Triple("car", L.t("Match my car"), listOf(0xFF1A1424, 0xFF14182C, 0xFF232C30, 0xFF5A4A6E, 0xFF2A2240, routeDefault)),
+        Triple("custom", L.t("Custom"), listOf(0xFF26304C, 0xFF2F6FB0, 0xFF3F7A5A, 0xFF8A93AE, 0xFFE0A84A, routeDefault)),
+    ) + CustomLook.presets.map { p ->
+        Triple(p.id, L.t(p.name), listOf(
+            CustomLook.colorLong(p.day.colours["land"]!!),
+            CustomLook.colorLong(p.day.colours["water"]!!),
+            CustomLook.colorLong(p.day.colours["green"]!!),
+            CustomLook.colorLong(p.day.colours["roads"]!!),
+            CustomLook.colorLong(p.day.colours["buildings"]!!),
+            CustomLook.colorLong(p.day.route ?: "#2A7BE4")
+        ))
+    }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        SItem(L.t("Colours"), L.t("Horizon: Mapbox's map in the app's own soft colours, slate blue at night. Twilight: the same with a deeper purple night. Mono Night: greys, with only the route and warnings in colour. Match my car: a hint of your car's interior lighting colour. Custom: your own colours. Day colours shown (Match my car at night); each has a night version"))
+        SItem(L.t("Colours"), L.t("Horizon: Mapbox's map in the app's own soft colours, slate blue at night. Twilight: the same with a deeper purple night. Mono Night: greys, with only the route and warnings in colour. Match my car: a hint of your car's interior lighting colour. Custom: your own colours. Day colours shown (Match my car at night); each has a night version. Vice City, Night City, Blueprint and Noir are ready-made themes; pick one and change it further under Custom."))
         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for ((id, name, cols) in sets.filter { only == null || it.first in only }) {
                 val sel = id == value
@@ -2091,7 +2112,7 @@ private fun MapColoursPicker(value: String, only: Set<String>? = null, onPick: (
                         drawRect(col(4), topLeft = androidx.compose.ui.geometry.Offset(w * 0.47f, h * 0.1f), size = androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.2f))
                         drawRect(col(3), topLeft = androidx.compose.ui.geometry.Offset(0f, h * 0.44f), size = androidx.compose.ui.geometry.Size(w, h * 0.12f))
                         drawRect(col(3), topLeft = androidx.compose.ui.geometry.Offset(w * 0.36f, 0f), size = androidx.compose.ui.geometry.Size(w * 0.06f, h))
-                        drawRect(androidx.compose.ui.graphics.Color(0xFF2A7BE4), topLeft = androidx.compose.ui.geometry.Offset(w * 0.68f, 0f), size = androidx.compose.ui.geometry.Size(w * 0.05f, h))
+                        drawRect(col(5), topLeft = androidx.compose.ui.geometry.Offset(w * 0.68f, 0f), size = androidx.compose.ui.geometry.Size(w * 0.05f, h))
                     }
                     Text(name, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
                 }

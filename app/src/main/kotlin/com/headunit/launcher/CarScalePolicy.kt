@@ -21,6 +21,9 @@ internal object CarScalePolicy {
         return Result(user, effective, maximum)
     }
 
+    /** Multiplier that keeps the Android Auto button reserve the same physical size at any Overall size. */
+    fun aaUnit(sizeScale: Float): Float = 1f / sizeScale.coerceIn(0.4f, 3f)
+
     /**
      * How much smaller the app's cards are drawn on a car screen of this shape (1 = no change). The automatic size goes by the
      * screen's short edge, which suits a widescreen or a tall 9:16 screen; but a squarer screen (Renault's upright ones, about

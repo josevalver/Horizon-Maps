@@ -47,4 +47,20 @@ class CarScalePolicyTest {
         val a = CarScalePolicy.shapeFactor(1100, 1000); val b = CarScalePolicy.shapeFactor(1110, 1000)
         assertTrue(a in 0.75f..1f && b >= a && b - a < 0.02f)
     }
+
+    @Test fun aaUnitKeepsPhysicalButtonReserveAcrossSizes() {
+        assertEquals(2.5f, CarScalePolicy.aaUnit(0.4f), 0.0001f)
+        assertEquals(1f / 0.7f, CarScalePolicy.aaUnit(0.7f), 0.0001f)
+        assertEquals(1f, CarScalePolicy.aaUnit(1f), 0.0001f)
+        assertEquals(0.5f, CarScalePolicy.aaUnit(2f), 0.0001f)
+        assertEquals(0.4f, CarScalePolicy.aaUnit(2.5f), 0.0001f)
+        assertEquals(1f / 3f, CarScalePolicy.aaUnit(3f), 0.0001f)
+    }
+
+    @Test fun aaUnitSizeInvariant() {
+        // the reserve in px is proportional to aaUnit(s) * s, so it stays ~constant at any Overall size
+        assertEquals(1f, CarScalePolicy.aaUnit(0.4f) * 0.4f, 0.0001f)
+        assertEquals(1f, CarScalePolicy.aaUnit(1.0f) * 1.0f, 0.0001f)
+        assertEquals(1f, CarScalePolicy.aaUnit(3.0f) * 3.0f, 0.0001f)
+    }
 }
