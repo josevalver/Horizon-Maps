@@ -42,6 +42,8 @@ object CustomLook {
 
     fun validHex(s: String?): Boolean = s != null && Regex("^#[0-9A-Fa-f]{6}$").matches(s)
     fun hex(c: Int): String = String.format("#%06X", c and 0xFFFFFF)
+    /** Converts "#RRGGBB" to the ARGB Long Compose's [androidx.compose.ui.graphics.Color] accepts. */
+    fun colorLong(hex: String): Long = 0xFF000000L or hex.removePrefix("#").toLong(16)
 
     /** A saved theme. */
     class Saved(val name: String, val base: String, val day: String, val night: String, val width: Int)
@@ -78,4 +80,102 @@ object CustomLook {
     }
 
     fun delete(prefs: Prefs, name: String) = store(prefs, saved(prefs).filter { it.name != name })
+
+    /** A built-in theme, ready to use: what it starts from and its own colours, day and night. */
+    class Preset(val id: String, val name: String, val base: String, val day: Spec, val night: Spec, val width: Int = 100)
+
+    val presets = listOf(
+        Preset("vicecity", "Vice City", "mapbox",
+            day = Spec(mapOf(
+                "land" to "#F2D9C4",
+                "water" to "#2FB9CF",
+                "green" to "#5FC98E",
+                "roads" to "#FFFFFF",
+                "main" to "#E8447F",
+                "buildings" to "#E9C8DC"
+            ), route = "#00B8A9"),
+            night = Spec(mapOf(
+                "land" to "#221A3E",
+                "water" to "#0D1F4E",
+                "green" to "#1E3A4C",
+                "roads" to "#2E2547",
+                "main" to "#FF3E8F",
+                "buildings" to "#4A3273"
+            ), route = "#22D3EE")
+        ),
+        Preset("nightcity", "Night City", "mapbox",
+            day = Spec(mapOf(
+                "land" to "#C2D8D2",
+                "water" to "#1B7F93",
+                "green" to "#2E9470",
+                "roads" to "#F0F4F2",
+                "main" to "#F5C518",
+                "buildings" to "#9FB8BC"
+            ), route = "#19C6D8"),
+            night = Spec(mapOf(
+                "land" to "#0A1A20",
+                "water" to "#05272E",
+                "green" to "#0C3328",
+                "roads" to "#14262C",
+                "main" to "#F5E050",
+                "buildings" to "#17323C"
+            ), route = "#FCEE0A")
+        ),
+        Preset("blueprint", "Blueprint", "mapbox",
+            day = Spec(mapOf(
+                "land" to "#123B66",
+                "water" to "#2A6FA8",
+                "green" to "#1B5E8C",
+                "roads" to "#EAF2F8",
+                "main" to "#FFFFFF",
+                "buildings" to "#17466F"
+            ), route = "#7FD8FF"),
+            night = Spec(mapOf(
+                "land" to "#0A1F3D",
+                "water" to "#123A63",
+                "green" to "#0E2C4E",
+                "roads" to "#D8E6F4",
+                "main" to "#FFFFFF",
+                "buildings" to "#0D2A4C"
+            ), route = "#7FD8FF")
+        ),
+        Preset("noir", "Noir", "mapbox",
+            day = Spec(mapOf(
+                "land" to "#EDEDED",
+                "water" to "#B8B8B8",
+                "green" to "#C8C8C8",
+                "roads" to "#2A2A2A",
+                "main" to "#111111",
+                "buildings" to "#D0D0D0"
+            ), route = "#C8102E"),
+            night = Spec(mapOf(
+                "land" to "#141414",
+                "water" to "#2E2E2E",
+                "green" to "#262626",
+                "roads" to "#5A5A5A",
+                "main" to "#9A9A9A",
+                "buildings" to "#1E1E1E"
+            ), route = "#E8323C")
+        ),
+    )
+
+    val presetIds: Set<String> get() = presets.map { it.id }.toSet()
+
+    fun preset(id: String): Preset? = presets.firstOrNull { it.id == id }
+
+    /** Makes [p] the active theme: the Custom theme with its own colours, switched to. */
+    fun applyPreset(prefs: Prefs, p: Preset) {
+        prefs.put(PreferenceKeys.CUSTOM_BASE, p.base)
+        prefs.put(PreferenceKeys.CUSTOM_DAY, if (p.day.isEmpty) "" else p.day.toJson())
+        prefs.put(PreferenceKeys.CUSTOM_NIGHT, if (p.night.isEmpty) "" else p.night.toJson())
+        prefs.put(PreferenceKeys.CUSTOM_ROUTE_W, p.width)
+        prefs.put(PreferenceKeys.MAP_COLOURS, "custom")
+    }
+
+    /** True when the active Custom theme is exactly [p] (for highlighting the preset's card). */
+    fun matchesPreset(prefs: Prefs, p: Preset): Boolean =
+        prefs.s(PreferenceKeys.CUSTOM_BASE, "mapbox") == p.base &&
+            parse(prefs.s(PreferenceKeys.CUSTOM_DAY, "")) == p.day &&
+            parse(prefs.s(PreferenceKeys.CUSTOM_NIGHT, "")) == p.night &&
+            prefs.i(PreferenceKeys.CUSTOM_ROUTE_W, 100) == p.width
 }
